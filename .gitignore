@@ -1,0 +1,18 @@
+# Rust
+/target
+/dist
+/.superpowers/
+/.worktrees/
+Cargo.lock
+/.cargo/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
