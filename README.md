@@ -54,6 +54,10 @@ size = 0.011
 preset = gargantua
 ```
 
+## 独立工作
+
+详见 [INDEPENDENT_WORK.md](INDEPENDENT_WORK.md) —— 拖放回收站、8 种预设、鼠标引力、着色器视觉改造均为独立实现。
+
 ## 许可证
 
 MIT，详见 [LICENSE](LICENSE)。
