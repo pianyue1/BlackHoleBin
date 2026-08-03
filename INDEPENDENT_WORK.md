@@ -20,6 +20,9 @@
 | 文档重写 | `README.md` | 完全重写为中英双语风格，精简为当前功能说明 |
 | CI 构建流程 | `.github/workflows/ci.yml` | GitHub Actions 自动构建（Windows, MSVC），含 cargo build + test + artifact 上传 |
 | 构建环境配置 | `.cargo/config.toml` | `rust-lld` 链接器替代 MSVC `link.exe`，解决系统链接器冲突 |
+| 开机自启动 | `src/main.rs: toggle_autostart()` | 托盘 checkbox 控制，通过 `reg.exe` 写入 `HKCU\...\Run` 注册表键，重启后自动运行 |
+| 循环预设 | `src/main.rs: cycle_preset_id` | 托盘按钮一键切换 8 种外观预设（Inferno → Gargantua → ... → Zen 轮转） |
+| 吞噬统计 | `src/main.rs: tray tooltip` | 托盘悬停提示显示 "已吞噬 N 个文件"，实时追踪文件删除数量 |
 | 项目清理 | 删除 30+ 个文件 | 移除原项目设计稿（docs/superpowers）、版本发布说明（docs/releases）、Installer 脚本、社区资源 |
 
 ## 着色器说明
