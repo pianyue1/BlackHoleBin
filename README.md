@@ -56,7 +56,7 @@ preset = gargantua
 
 ## 独立工作
 
-详见 [INDEPENDENT_WORK.md](INDEPENDENT_WORK.md) —— 拖放回收站、8 种预设、鼠标引力、着色器视觉改造均为独立实现。
+详见 [INDEPENDENT_WORK.md](INDEPENDENT_WORK.md) —— 着色器视觉重设计、项目品牌化、CI 构建流程、文档重写等独立工作。
 
 ## 许可证
 
