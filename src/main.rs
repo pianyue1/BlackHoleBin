@@ -321,6 +321,7 @@ struct FileCfg {
     monitor: Option<usize>, // 0 = all, otherwise 1-based
     fix_screenshots: Option<u32>,
     spin: Option<f32>,
+    autostart: Option<u32>,
 }
 
 fn parse_config(text: &str) -> FileCfg {
@@ -346,6 +347,7 @@ fn parse_config(text: &str) -> FileCfg {
             "monitor" => cfg.monitor = v.parse().ok(),
             "fix_screenshots" => cfg.fix_screenshots = v.parse().ok(),
             "spin" => cfg.spin = v.parse().ok(),
+            "autostart" => cfg.autostart = v.parse().ok(),
             _ => {}
         }
     }
@@ -476,6 +478,7 @@ struct State {
     start: std::time::Instant,
     look_from: [f32; 14],
     look_to: [f32; 14],
+    current_preset: usize,
     fade_start: std::time::Instant,
     hole_radius: f32,
     hole_radius_from: f32,
@@ -677,6 +680,7 @@ impl State {
             start: std::time::Instant::now(),
             look_from: PRESETS[DEFAULT_PRESET].1,
             look_to: PRESETS[DEFAULT_PRESET].1,
+            current_preset: DEFAULT_PRESET,
             fade_start: std::time::Instant::now(),
             hole_radius: DEFAULT_SIZE,
             hole_radius_from: DEFAULT_SIZE,
@@ -974,6 +978,7 @@ impl State {
     fn set_preset(&mut self, idx: usize) {
         self.look_from = self.current_look();
         self.look_to = PRESETS[idx].1;
+        self.current_preset = idx;
         self.fade_start = std::time::Instant::now();
     }
 
@@ -1612,6 +1617,8 @@ struct Tray {
     _icon: tray_icon::TrayIcon,
     menu: tray_icon::menu::Menu,
     always_on_top: Option<tray_icon::menu::CheckMenuItem>,
+    autostart: Option<tray_icon::menu::CheckMenuItem>,
+    cycle_preset_id: tray_icon::menu::MenuId,
     presets: Vec<tray_icon::menu::CheckMenuItem>,
     sizes: Vec<tray_icon::menu::CheckMenuItem>,
     speeds: Vec<tray_icon::menu::CheckMenuItem>,
@@ -1622,6 +1629,22 @@ struct Tray {
     monitors: Vec<tray_icon::menu::CheckMenuItem>,
     open_cfg_id: tray_icon::menu::MenuId,
     quit_id: tray_icon::menu::MenuId,
+}
+
+#[cfg(windows)]
+fn toggle_autostart(enable: bool) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let path = exe.to_string_lossy();
+    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    if enable {
+        let _ = std::process::Command::new("reg")
+            .args(["add", key, "/v", "BlackHoleBin", "/t", "REG_SZ", "/d", &path, "/f"])
+            .output();
+    } else {
+        let _ = std::process::Command::new("reg")
+            .args(["delete", key, "/v", "BlackHoleBin", "/f"])
+            .output();
+    }
 }
 
 /// Build the tray icon with the preset + options menu (Windows: taskbar
@@ -1639,6 +1662,8 @@ fn build_tray(
     current_fps: u32,
     pinned: bool,
     always_on_top: bool,
+    autostart: bool,
+    swallowed_items: usize,
 ) -> Tray {
     use tray_icon::{
         menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -1695,18 +1720,29 @@ fn build_tray(
         Vec::new()
     };
     menu.append(&PredefinedMenuItem::separator()).unwrap();
+    let cycle_preset = MenuItem::new("循环预设", true, None);
+    menu.append(&cycle_preset).unwrap();
+    let autostart = if cfg!(windows) {
+        let item = CheckMenuItem::new("开机自启动", true, autostart, None);
+        menu.append(&item).unwrap();
+        Some(item)
+    } else {
+        None
+    };
+    menu.append(&PredefinedMenuItem::separator()).unwrap();
     let open_cfg = MenuItem::new("打开配置文件", true, None);
     menu.append(&open_cfg).unwrap();
     let quit = MenuItem::new("退出", true, None);
     menu.append(&quit).unwrap();
+    let tooltip_text = format!(
+        "BlackHoleBin {} | 已吞噬 {} 个文件\n右键打开设置",
+        env!("CARGO_PKG_VERSION"),
+        swallowed_items
+    );
     let icon = Icon::from_rgba(tray_icon_rgba(32), 32, 32).unwrap();
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu.clone()))
-        .with_tooltip(concat!(
-            "BlackHoleBin ",
-            env!("CARGO_PKG_VERSION"),
-            " - 右键打开设置"
-        ))
+        .with_tooltip(tooltip_text)
         .with_icon(icon)
         .build()
         .unwrap();
@@ -1714,6 +1750,8 @@ fn build_tray(
         _icon: tray,
         menu,
         always_on_top,
+        autostart,
+        cycle_preset_id: cycle_preset.id().clone(),
         presets,
         sizes,
         speeds,
@@ -1792,6 +1830,9 @@ fn main() {
         .map(|t| parse_config(&t))
         .unwrap_or_default();
     let mut always_on_top = normalize_always_on_top(startup_cfg.always_on_top);
+    let mut autostart_enabled = startup_cfg.autostart.unwrap_or(0) != 0;
+    #[cfg(windows)]
+    toggle_autostart(autostart_enabled);
     let mut cfg_mtime: Option<std::time::SystemTime> = None;
     let mut last_cfg_check = std::time::Instant::now();
     let mut next_frame = std::time::Instant::now();
@@ -1971,6 +2012,8 @@ fn main() {
                     state.fps,
                     state.pinned_px.is_some(),
                     always_on_top,
+                    autostart_enabled,
+                    state.swallowed_items,
                 ));
             }
         }
@@ -2321,6 +2364,17 @@ fn main() {
                             last_occlusion_check =
                                 std::time::Instant::now() - OCCLUSION_CHECK_INTERVAL;
                         }
+                    } else if t.autostart.as_ref().is_some_and(|item| item.id() == &ev.id) {
+                        autostart_enabled = !autostart_enabled;
+                        if let Some(item) = &t.autostart {
+                            item.set_checked(autostart_enabled);
+                        }
+                        #[cfg(windows)]
+                        toggle_autostart(autostart_enabled);
+                    } else if ev.id == t.cycle_preset_id {
+                        let next = (state.current_preset + 1) % PRESETS.len();
+                        state.set_preset(next);
+                        check_tray_option(&t.presets, next);
                     } else if ev.id == t.open_cfg_id {
                         if let Some(path) = &cfg_path {
                             ensure_config_file(path);
